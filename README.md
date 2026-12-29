@@ -63,6 +63,10 @@ A ogni push GitHub Actions esegue i test e prepara l'eseguibile, scaricabile dal
 - `app/`: finestra, lavoro in background e, in `app/src/win/`, tutto ciò che è specifico di Windows.
 - `docs/note-tecniche.md`: accorgimenti per restituire il focus e incollare in modo affidabile.
 
+## Licenza
+
+[GPL-3.0](LICENSE): puoi usare, modificare e ridistribuire il programma; chi ne distribuisce una versione deve fornirne il codice sorgente con la stessa licenza.
+
 ## Componenti di terze parti
 
 Elenco e licenze in `TERZE-PARTI.md`.
