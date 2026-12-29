@@ -1,72 +1,99 @@
 # Minimalist Clip Board
 
-Cronologia degli appunti per Windows. Nessuna funzione di rete.
+A small clipboard history manager for Windows, written in Rust. One executable, no network features.
 
-## Installazione
+*[Leggi in italiano](README.it.md)*
 
-Metti `minimalist-clip-board.exe` in una cartella definitiva e avvialo: l'avvio automatico punta a quel percorso. Chiudi Ditto, o cambia la sua scorciatoia, per non avere due cronologie.
+> [!NOTE]
+> **This project is completely vibe coded.** The code, tests and documentation were written by an AI assistant (Claude, by Anthropic). I described what I wanted, made the product decisions and tried the program on my own PC. Read the code with that in mind before you rely on it.
 
-## Uso
+It is my own minimalist take on a clipboard manager. There are many other, more complete alternatives.
 
-| Tasto | Effetto |
+## How it was made
+
+I wanted a replacement for [Ditto](https://github.com/sabrogden/Ditto) that did less: no network sharing, dependable pasting, a single file to run. I built it by talking to Claude, in Italian, which is why the interface and the code comments are in Italian.
+
+- **My part:** deciding what the tool should do and how it should behave, choosing between the options Claude proposed, and testing on a real PC. For example, I picked the [egui](https://github.com/emilk/egui) interface library because it leaves the door open to a macOS version.
+- **Claude's part:** writing everything from scratch. No code was taken from Ditto.
+- **Testing:** the history, limits, settings and keyboard logic have automated tests, and so does reading and writing the Windows clipboard. Opening, choosing and pasting were also exercised in many repeated cycles under Wine, checking the text that actually arrived. I then confirmed opening, closing and pasting on my PC with text editors, Word, a browser and File Explorer.
+- **Review:** a separate review pass found three important problems, all fixed.
+
+The hardest part was giving the focus back to the right window and pasting reliably. What was learned is in [docs/note-tecniche.md](docs/note-tecniche.md) (in Italian).
+
+## Features
+
+- **History of text, images and files.** Text keeps its HTML and RTF formatting. For files, only the path is saved.
+- **Quick menu** at the mouse pointer with a global shortcut, `Shift+Alt+V` by default.
+- **Paste straight into the app you were using**, with a number key, Enter or a click.
+- **Paste as plain text**, without the formatting.
+- **Search as you type**, in texts and file names.
+- **Pinned items**, which automatic limits never remove.
+- **Automatic cleanup** by number of items, age and disk space. The defaults are 500 items, 30 days and 500 MB in total, with at most 50 MB per item.
+- **No duplicates:** copying or choosing something again moves it to the top.
+- **Start with Windows**, on by default and optional.
+
+### Privacy
+
+- The program has no network features. Everything stays on your PC.
+- Content that other programs mark as confidential, as some password managers do, is not saved.
+- You can list programs to ignore, for example `keepass.exe`.
+- The log records only events and errors, never the copied text, file names or window titles.
+- **The history is not encrypted.**
+
+## Installation
+
+There is no packaged release yet. [Build it yourself](#building), or sign in to GitHub and download the executable from a successful run on the [Actions page](https://github.com/sataniccrow/minimalist-clip-board/actions).
+
+Put `minimalist-clip-board.exe` in a permanent folder and run it: starting with Windows points to that location. If you use another clipboard manager, close it or change its shortcut.
+
+## Keyboard shortcuts
+
+| Key | Effect |
 |---|---|
-| Maiusc+Alt+V | Apre o chiude il menu (configurabile) |
-| 1-9, Invio, clic | Incolla l'elemento |
-| Maiusc+Invio (configurabile), Maiusc+1-9 | Incolla solo il testo |
-| Ctrl+1-9 | Sceglie mentre stai cercando |
-| Ctrl+P | Fissa o sblocca |
-| Cestino sulla riga, Canc | Elimina (Ctrl+Canc mentre stai cercando) |
-| Esc | Chiude |
+| `Shift+Alt+V` | Open or close the menu (configurable) |
+| `1`-`9`, Enter, click | Paste the item |
+| `Shift+Enter` (configurable), `Shift+1`-`9` | Paste as plain text |
+| `Ctrl+1`-`9` | Choose an item while searching |
+| `Ctrl+P` | Pin or unpin |
+| Bin icon on the row, `Del` | Delete (`Ctrl+Del` while searching) |
+| `Esc` | Close |
 
-"Pulisci tutto" nelle Impostazioni elimina l'intera cronologia, fissati compresi, e svuota gli appunti di Windows. "Svuota cronologia" dall'icona conserva i fissati.
+Settings open from the menu or by right-clicking the icon near the clock. There, "Pulisci tutto" (clear everything) deletes the whole history, pinned items included, and empties the Windows clipboard. "Svuota cronologia" (clear history), in the icon's menu, keeps pinned items.
 
-Le impostazioni si aprono dal menu o con il tasto destro sull'icona vicino all'orologio.
+## Where data is stored
 
-## Dati
+In `%LOCALAPPDATA%\GestoreAppunti`, the program's earlier name: `cronologia.db` (history), `impostazioni.toml` (settings) and `registro.txt` (log).
 
-In `%LOCALAPPDATA%\GestoreAppunti`: `cronologia.db` (non cifrata), `impostazioni.toml`, `registro.txt` (solo eventi ed errori). La cartella conserva il nome precedente del programma, così chi lo usava già ritrova cronologia e impostazioni.
+To uninstall, untick "Avvia con il computer" (start with the computer) and save, choose "Esci" (exit) from the icon, then delete the program and that folder.
 
-## Disinstallazione
+## Known limitations
 
-Togli la spunta "Avvia con il computer" e salva, scegli Esci dall'icona, poi elimina il programma e la cartella dei dati.
+- Windows only for now. The interface is in Italian only.
+- It cannot paste automatically into programs running as administrator. The item stays on the clipboard, so you can press `Ctrl+V` yourself.
+- Excel cells pasted from the history can lose their formulas.
+- A few programs do not declare which window made the copy, so they cannot be ignored.
+- The built-in Windows clipboard history (`Win+V`) is separate and is not touched.
 
-## Limiti
+## Building
 
-- I programmi esclusi si riconoscono dalla finestra che ha copiato: pochi programmi non la dichiarano e non si possono escludere.
-- La cronologia di Windows (Win+V) è separata e non viene toccata.
-- Nei programmi avviati come amministratore l'incolla automatico non è possibile: l'elemento resta negli appunti.
-- Si salvano testo, HTML, RTF, immagini e percorsi dei file. Le celle di Excel possono perdere le formule.
-
-## Compilazione
-
-Serve [Rust](https://rustup.rs). Su Windows, con gli strumenti C++ di Visual Studio:
+You need [Rust](https://rustup.rs). On Windows, with the Visual Studio C++ tools:
 
 ```
 cargo test -p minimalist-clip-board-core
 cargo build --release -p minimalist-clip-board
 ```
 
-Il risultato è `target/release/minimalist-clip-board.exe`.
+The result is `target/release/minimalist-clip-board.exe`.
 
-Da Linux, con `gcc-mingw-w64-x86-64`:
+From Linux, with `gcc-mingw-w64-x86-64`:
 
 ```
 rustup target add x86_64-pc-windows-gnu
 cargo build --release -p minimalist-clip-board --target x86_64-pc-windows-gnu
 ```
 
-A ogni push GitHub Actions esegue i test e prepara l'eseguibile, scaricabile dalla pagina dell'esecuzione.
+The code is split into `core/` (history, limits, search, settings, keyboard decisions; independent of the operating system) and `app/` (window, background work and, in `app/src/win/`, everything specific to Windows).
 
-## Struttura
+## License
 
-- `core/`: cronologia, limiti, ricerca, impostazioni e decisioni sui tasti. Non dipende dal sistema operativo.
-- `app/`: finestra, lavoro in background e, in `app/src/win/`, tutto ciò che è specifico di Windows.
-- `docs/note-tecniche.md`: accorgimenti per restituire il focus e incollare in modo affidabile.
-
-## Licenza
-
-[GPL-3.0](LICENSE): puoi usare, modificare e ridistribuire il programma; chi ne distribuisce una versione deve fornirne il codice sorgente con la stessa licenza.
-
-## Componenti di terze parti
-
-Elenco e licenze in `TERZE-PARTI.md`.
+[GPL-3.0](LICENSE). Third-party components and their licenses are listed in [TERZE-PARTI.md](TERZE-PARTI.md).
