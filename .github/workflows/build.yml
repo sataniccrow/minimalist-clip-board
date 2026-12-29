@@ -2,6 +2,7 @@ name: Compilazione
 on:
   push:
   pull_request:
+  workflow_dispatch: # avvio a mano: prepara anche la bozza di release
 permissions:
   contents: read
 jobs:
@@ -16,3 +17,25 @@ jobs:
         with:
           name: minimalist-clip-board
           path: target/release/minimalist-clip-board.exe
+
+  # Solo avviando a mano: crea una bozza, visibile a chi gestisce il repository finché non la pubblica.
+  bozza-release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: minimalist-clip-board
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versione=$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml)
+          pacchetto=minimalist-clip-board-$versione-windows-x64.zip
+          zip "$pacchetto" minimalist-clip-board.exe README.md README.it.md LICENSE TERZE-PARTI.md
+          sha256sum "$pacchetto" > "$pacchetto.sha256"
+          gh release create "v$versione" "$pacchetto" "$pacchetto.sha256" \
+            --draft --target "$GITHUB_SHA" --title "Minimalist Clip Board $versione" --generate-notes
