@@ -1,0 +1,18 @@
+name: Compilazione
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked -p minimalist-clip-board-core
+      - run: cargo test --locked -p minimalist-clip-board
+      - run: cargo build --locked --release -p minimalist-clip-board
+      - uses: actions/upload-artifact@v7
+        with:
+          name: minimalist-clip-board
+          path: target/release/minimalist-clip-board.exe
