@@ -3,6 +3,8 @@
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
+mod i18n;
+#[cfg(windows)]
 mod settings_view;
 #[cfg(windows)]
 mod win;
@@ -13,5 +15,5 @@ fn main() {
     #[cfg(windows)]
     app::main();
     #[cfg(not(windows))]
-    eprintln!("Per ora il programma funziona solo su Windows.");
+    eprintln!("For now the program only works on Windows.");
 }

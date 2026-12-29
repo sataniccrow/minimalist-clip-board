@@ -3,8 +3,8 @@ use rusqlite::{params, OptionalExtension};
 
 const DAY_MS: i64 = 86_400_000;
 
-/// Un'ultima pulizia "nel futuro" significa che l'orologio era sbagliato:
-/// si riparte subito, altrimenti la pulizia resterebbe ferma fino a quella data.
+/// A last cleanup "in the future" means the clock was wrong:
+/// start again now, or cleanup would stay stuck until that date.
 pub fn cleanup_due(last_ms: Option<i64>, now_ms: i64, every_days: Option<u32>) -> bool {
     let Some(days) = every_days else { return false };
     match last_ms {
@@ -14,7 +14,7 @@ pub fn cleanup_due(last_ms: Option<i64>, now_ms: i64, every_days: Option<u32>) -
 }
 
 impl Store {
-    /// Applica il numero massimo. Gli elementi fissati non contano e non si toccano.
+    /// Applies the maximum count. Pinned items do not count and are never touched.
     pub fn enforce_count(&mut self, max: u32) -> Result<u32, StoreError> {
         let n = self.db.execute(
             "DELETE FROM items WHERE id IN
@@ -27,7 +27,7 @@ impl Store {
         Ok(n as u32)
     }
 
-    /// Elimina gli elementi scaduti, poi i più vecchi finché il totale rientra nel limite.
+    /// Deletes expired items, then the oldest ones until the total is within the limit.
     pub fn cleanup(&mut self, s: &Settings, now_ms: i64) -> Result<u32, StoreError> {
         let tx = self.db.transaction()?;
         let expired = tx.execute(

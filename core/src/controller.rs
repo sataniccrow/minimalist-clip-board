@@ -7,9 +7,9 @@ use std::time::Duration;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Pasted,
-    /// Si può incollare a mano. `None` se non c'era un'app a cui tornare.
+    /// Can be pasted by hand. `None` if there was no app to go back to.
     LeftOnClipboard(Option<PasteError>),
-    /// Un file dell'elemento non c'è più.
+    /// One of the item's files no longer exists.
     Missing,
 }
 
@@ -34,7 +34,7 @@ impl<P: Platform> Controller<P> {
         &mut self.store
     }
 
-    /// Restituisce `true` se la cronologia è cambiata.
+    /// Returns `true` if the history changed.
     pub fn on_clipboard_change(&mut self, now_ms: i64) -> Res<bool> {
         if let Some(app) = self.platform.source_app() {
             if self.settings.excluded_apps.iter().any(|e| e.trim().eq_ignore_ascii_case(&app)) {
@@ -51,7 +51,7 @@ impl<P: Platform> Controller<P> {
         }
     }
 
-    /// Da chiamare a menu già chiuso.
+    /// Call this once the menu is already closed.
     pub fn choose(&mut self, id: ItemId, plain: bool, target: Option<Target>, now_ms: i64) -> Res<Outcome> {
         let Some(mut c) = self.store.load(id)? else { return Ok(Outcome::Missing) };
         if let Content::Files(paths) = &c {
@@ -71,7 +71,7 @@ impl<P: Platform> Controller<P> {
         })
     }
 
-    /// Esegue la pulizia se è il momento.
+    /// Runs the cleanup if it is due.
     pub fn tick(&mut self, now_ms: i64) -> Res<bool> {
         if !cleanup_due(self.store.last_cleanup()?, now_ms, self.settings.cleanup_every_days) {
             return Ok(false);
@@ -81,8 +81,8 @@ impl<P: Platform> Controller<P> {
     }
 }
 
-/// Un disco di rete scollegato può bloccare per molti secondi: senza risposta
-/// entro 300 ms si presume che i file ci siano.
+/// A disconnected network drive can block for many seconds: with no answer
+/// within 300 ms the files are assumed to exist.
 pub fn all_exist(paths: &[PathBuf]) -> bool {
     let (tx, rx) = mpsc::channel();
     let paths = paths.to_vec();

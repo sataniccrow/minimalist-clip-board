@@ -1,4 +1,4 @@
-use minimalist_clip_board_core::{cleanup_due, Content, Settings, Store};
+use minimalist_clip_board_core::{cleanup_due, Content, Lang, Settings, Store};
 
 const DAY: i64 = 86_400_000;
 fn text(s: &str) -> Content {
@@ -10,7 +10,7 @@ fn new() -> (tempfile::TempDir, Store) {
     (d, s)
 }
 fn labels(s: &Store) -> Vec<String> {
-    s.list("").unwrap().into_iter().map(|i| i.label).collect()
+    s.list("", Lang::En).unwrap().into_iter().map(|i| i.label).collect()
 }
 
 #[test]
@@ -26,22 +26,22 @@ fn count_removes_oldest() {
 #[test]
 fn pinned_exempt() {
     let (_d, mut s) = new();
-    let p = s.record(&text(&format!("fissato {}", "x".repeat(2_000_000))), 0).unwrap();
+    let p = s.record(&text(&format!("pinned {}", "x".repeat(2_000_000))), 0).unwrap();
     s.set_pinned(p, true).unwrap();
     s.record(&text("B"), 99 * DAY).unwrap();
     s.enforce_count(1).unwrap();
     let set = Settings { max_age_days: 1, max_total_mb: 1, ..Default::default() };
     s.cleanup(&set, 99 * DAY).unwrap();
-    assert_eq!(s.list("").unwrap().len(), 2);
+    assert_eq!(s.list("", Lang::En).unwrap().len(), 2);
 }
 
 #[test]
 fn age_boundary() {
     let (_d, mut s) = new();
-    s.record(&text("scaduto"), 0).unwrap();
-    s.record(&text("limite"), 1).unwrap();
+    s.record(&text("expired"), 0).unwrap();
+    s.record(&text("limit"), 1).unwrap();
     assert_eq!(s.cleanup(&Settings::default(), 30 * DAY + 1).unwrap(), 1);
-    assert_eq!(labels(&s), ["limite"]);
+    assert_eq!(labels(&s), ["limit"]);
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn total_size_removes_oldest_and_shrinks_file() {
     let before = size();
     let set = Settings { max_total_mb: 2, ..Default::default() };
     assert_eq!(s.cleanup(&set, 1).unwrap(), 3);
-    assert_eq!(labels(&s), ["Immagine, 4×1", "Immagine, 3×1"]);
+    assert_eq!(labels(&s), ["Image, 4×1", "Image, 3×1"]);
     assert!(before > 4_500_000 && size() < 2_500_000, "{before} -> {}", size());
 }
 
@@ -88,12 +88,12 @@ fn due_once_after_long_off() {
     assert!(!cleanup_due(s.last_cleanup().unwrap(), now + 1, Some(1)));
 }
 
-/// Orologio rimasto avanti e poi corretto: la pulizia non deve bloccarsi per anni
-/// né eliminare ciò che risulta "nel futuro".
+/// Clock set ahead and then corrected: cleanup must not stay stuck for years
+/// nor delete what appears to be "in the future".
 #[test]
 fn clock_back() {
     let (_d, mut s) = new();
-    s.record(&text("futuro"), 900 * DAY).unwrap();
+    s.record(&text("future"), 900 * DAY).unwrap();
     assert!(cleanup_due(Some(900 * DAY), 10 * DAY, Some(1)));
     assert_eq!(s.cleanup(&Settings::default(), 10 * DAY).unwrap(), 0);
     assert!(!cleanup_due(s.last_cleanup().unwrap(), 10 * DAY + 1, Some(1)));
@@ -118,8 +118,8 @@ fn clear_all_removes_pinned_too_and_leaves_nothing_on_disk() {
     s.clear_all().unwrap();
     assert!(labels(&s).is_empty());
     assert!(!on_disk(&d, "SEGRETO"));
-    s.record(&text("nuovo"), 1).unwrap();
-    assert_eq!(labels(&s), ["nuovo"]);
+    s.record(&text("new"), 1).unwrap();
+    assert_eq!(labels(&s), ["new"]);
 }
 
 fn on_disk(d: &tempfile::TempDir, what: &str) -> bool {
@@ -129,7 +129,7 @@ fn on_disk(d: &tempfile::TempDir, what: &str) -> bool {
     })
 }
 
-/// Chi elimina una password si aspetta che non sia più leggibile sul disco.
+/// Someone who deletes a password expects it to be unreadable on disk.
 #[test]
 fn deleted_items_leave_nothing_on_disk() {
     let (d, mut s) = new();
@@ -138,7 +138,7 @@ fn deleted_items_leave_nothing_on_disk() {
     s.delete(a).unwrap();
     assert!(!on_disk(&d, "SEGRETO-UNO"));
     s.record(&text("SEGRETO-DUE"), 0).unwrap();
-    s.record(&text("altro"), 0).unwrap();
+    s.record(&text("other"), 0).unwrap();
     s.enforce_count(1).unwrap();
     assert!(!on_disk(&d, "SEGRETO-DUE"));
 }

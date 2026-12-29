@@ -1,4 +1,4 @@
-//! Tutto ciò che è specifico di Windows.
+//! Everything specific to Windows.
 mod clipboard;
 mod paste;
 mod service;
@@ -18,7 +18,7 @@ pub fn hwnd(v: isize) -> HWND {
 }
 
 pub struct Windows {
-    /// Finestra nascosta del servizio, proprietaria di ciò che scriviamo negli appunti.
+    /// Hidden window of the service, owner of what we write to the clipboard.
     pub owner: isize,
 }
 
@@ -29,9 +29,9 @@ impl Platform for Windows {
     fn write(&self, c: &Content) -> io::Result<()> {
         clipboard::write(hwnd(self.owner), c)?;
         let ms = clipboard::wait_settled(c);
-        crate::app::log(&format!("scritto {} attesa={ms}ms", match c {
-            Content::Text { .. } => "testo",
-            Content::Image { .. } => "immagine",
+        crate::app::log(&format!("wrote {} wait={ms}ms", match c {
+            Content::Text { .. } => "text",
+            Content::Image { .. } => "image",
             Content::Files(_) => "file",
         }));
         Ok(())
@@ -58,7 +58,7 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
             RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ.0, Some(cmd.as_ptr() as _), bytes as u32)
         } else {
             let r = RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name);
-            if r.0 == 2 { return Ok(()) } // non c'era
+            if r.0 == 2 { return Ok(()) } // it was not there
             r
         }
     };

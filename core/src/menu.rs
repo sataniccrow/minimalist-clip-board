@@ -1,4 +1,4 @@
-//! Decisioni del menu, separate dalla grafica.
+//! Menu decisions, kept apart from the graphics.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuKey {
@@ -25,7 +25,7 @@ pub enum Action {
     TogglePin,
     Delete,
     Close,
-    /// Il tasto resta alla casella di ricerca.
+    /// The key is left to the search box.
     None,
 }
 
@@ -44,7 +44,7 @@ pub fn decide(k: KeyPress, query_empty: bool, selected: usize, len: usize, plain
     }
 }
 
-/// Angolo in alto a sinistra della finestra, tutta dentro l'area (sinistra, alto, destra, basso).
+/// Top left corner of the window, kept entirely inside the area (left, top, right, bottom).
 pub fn place(cursor: (i32, i32), size: (i32, i32), area: (i32, i32, i32, i32)) -> (i32, i32) {
     (
         cursor.0.min(area.2 - size.0).max(area.0),

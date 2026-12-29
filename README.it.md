@@ -24,6 +24,8 @@ Metti `minimalist-clip-board.exe` in una cartella definitiva e avvialo: l'avvio 
 
 "Pulisci tutto" nelle Impostazioni elimina l'intera cronologia, fissati compresi, e svuota gli appunti di Windows. "Svuota cronologia" dall'icona conserva i fissati.
 
+L'interfaccia parte in inglese: per averla in italiano apri Settings e, sotto General, scegli Italiano alla voce Language, poi premi Save.
+
 Le impostazioni si aprono dal menu o con il tasto destro sull'icona vicino all'orologio.
 
 ## Dati
@@ -65,7 +67,7 @@ A ogni push GitHub Actions esegue i test e prepara l'eseguibile, scaricabile dal
 
 - `core/`: cronologia, limiti, ricerca, impostazioni e decisioni sui tasti. Non dipende dal sistema operativo.
 - `app/`: finestra, lavoro in background e, in `app/src/win/`, tutto ciò che è specifico di Windows.
-- `docs/note-tecniche.md`: accorgimenti per restituire il focus e incollare in modo affidabile.
+- `docs/technical-notes.md` (in inglese): accorgimenti per restituire il focus e incollare in modo affidabile.
 
 ## Licenza
 
@@ -73,4 +75,4 @@ A ogni push GitHub Actions esegue i test e prepara l'eseguibile, scaricabile dal
 
 ## Componenti di terze parti
 
-Elenco e licenze in `TERZE-PARTI.md`.
+Elenco e licenze in `THIRD-PARTY.md`.

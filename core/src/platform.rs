@@ -1,16 +1,16 @@
 use crate::Content;
 use std::io;
 
-/// Finestra a cui restituire il focus. Il valore ha senso solo per il sistema operativo.
+/// Window to give the focus back to. The value only means something to the operating system.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Target(pub isize);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Read {
     Content(Content),
-    /// Segnalato come riservato, per esempio da un gestore di password.
+    /// Marked as confidential, for example by a password manager.
     Sensitive,
-    /// Scritto da noi: non va registrato di nuovo.
+    /// Written by us: must not be recorded again.
     Own,
     Unsupported,
     TooLarge,
@@ -23,11 +23,11 @@ pub enum PasteError {
     FocusRefused,
 }
 
-/// Ciò che cambia da un sistema operativo all'altro.
+/// What changes from one operating system to another.
 pub trait Platform {
     fn read(&self, max_bytes: u64) -> io::Result<Read>;
     fn write(&self, c: &Content) -> io::Result<()>;
-    /// Nome dell'eseguibile che ha copiato, es. `keepass.exe`.
+    /// Name of the executable that made the copy, e.g. `keepass.exe`.
     fn source_app(&self) -> Option<String>;
     fn paste_into(&self, t: Target) -> Result<(), PasteError>;
 }

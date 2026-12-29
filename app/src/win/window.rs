@@ -12,7 +12,7 @@ pub enum At {
     Center,
 }
 
-/// Mostra la finestra e le dà il focus. `size` è in punti, indipendente dalla scala.
+/// Shows the window and gives it the focus. `size` is in points, independent of the scale.
 pub fn show(window: isize, size: (f32, f32), at: At) {
     let win = hwnd(window);
     unsafe {
@@ -32,14 +32,14 @@ pub fn show(window: isize, size: (f32, f32), at: At) {
         };
         let (x, y) = place(wanted, (w, h), (a.left, a.top, a.right, a.bottom));
         let order = if at == At::Cursor { HWND_TOPMOST } else { HWND_NOTOPMOST };
-        // Due volte: passando a un monitor con scala diversa la finestra si ridimensiona da sola.
+        // Twice: when moving to a monitor with a different scale the window resizes itself.
         for _ in 0..2 {
             let _ = SetWindowPos(win, Some(order), x, y, w, h, SWP_NOACTIVATE);
         }
         let _ = ShowWindow(win, SW_SHOW);
         let _ = SetForegroundWindow(win);
-        // winit scarta un movimento verso l'ultima posizione nota: senza questo, dopo
-        // una riapertura il clic nello stesso identico punto andrebbe perso.
+        // winit drops a movement to the last known position: without this, after
+        // reopening, a click on the exact same spot would be lost.
         let _ = PostMessageW(Some(win), WM_MOUSEMOVE, WPARAM(0), LPARAM(1 << 16 | 1));
     }
 }
@@ -50,8 +50,8 @@ pub fn hide(window: isize) {
     }
 }
 
-/// Da chiamare prima di nascondere il menu, finché il focus è nostro:
-/// altrimenti Windows sceglie da solo la finestra successiva.
+/// Call this before hiding the menu, while the focus is still ours:
+/// otherwise Windows picks the next window on its own.
 pub fn restore_focus(target: isize) {
     if target != 0 {
         unsafe {

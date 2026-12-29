@@ -1,6 +1,7 @@
-//! Finestra nascosta, con il suo thread: scorciatoia, avvisi di modifica degli appunti,
-//! icona vicino all'orologio, richieste da una seconda copia del programma.
+//! Hidden window with its own thread: shortcut, clipboard change notifications,
+//! icon near the clock, requests from a second copy of the program.
 use super::hwnd;
+use crate::i18n::tr;
 use minimalist_clip_board_core::Hotkey;
 use std::cell::Cell;
 use std::mem::size_of;
@@ -39,12 +40,12 @@ pub struct Service {
 }
 
 impl Service {
-    /// Se il programma è già in esecuzione gli chiede di aprire il menu.
+    /// If the program is already running, asks it to open the menu.
     pub fn already_running() -> bool {
         unsafe {
             let mutex = CreateMutexW(None, false, w!("Local\\GestoreAppunti"));
             let already = GetLastError() == ERROR_ALREADY_EXISTS;
-            std::mem::forget(mutex); // resta nostro fino alla chiusura del programma
+            std::mem::forget(mutex); // stays ours until the program closes
             if already {
                 if let Ok(other) = FindWindowW(CLASS, None) {
                     let mut pid = 0;
@@ -64,7 +65,7 @@ impl Service {
         rx.recv().ok().map(|window| Service { window })
     }
 
-    /// Attiva la scorciatoia. Se è occupata restituisce `false` e resta attiva la precedente.
+    /// Activates the shortcut. If it is taken, returns `false` and the previous one stays active.
     pub fn set_hotkey(&self, h: &Hotkey) -> bool {
         let Some(vk) = virtual_key(&h.key) else { return false };
         let mut mods = MOD_NOREPEAT;
@@ -73,7 +74,7 @@ impl Service {
                 mods |= m;
             }
         }
-        // La registrazione deve avvenire nel thread della finestra.
+        // Registration must happen in the window's thread.
         unsafe { SendMessageW(hwnd(self.window), MSG_HOTKEY, Some(WPARAM(mods.0 as usize)), Some(LPARAM(vk as isize))).0 != 0 }
     }
 
@@ -85,7 +86,7 @@ impl Service {
     }
 }
 
-/// Toglie l'icona, che altrimenti resterebbe visibile fino al passaggio del mouse.
+/// Removes the icon, which would otherwise stay visible until the mouse passes over it.
 pub fn quit() {
     if let Ok(win) = unsafe { FindWindowW(CLASS, None) } {
         tray(win, NIM_DELETE, None);
@@ -96,7 +97,7 @@ fn virtual_key(k: &str) -> Option<u32> {
     Some(match k {
         "Space" => VK_SPACE.0 as u32,
         "Insert" => VK_INSERT.0 as u32,
-        _ if k.len() == 1 => k.bytes().next()? as u32, // A-Z e 0-9 coincidono con il codice
+        _ if k.len() == 1 => k.bytes().next()? as u32, // A-Z and 0-9 match the key code
         _ => VK_F1.0 as u32 + k.strip_prefix('F')?.parse::<u32>().ok()? - 1,
     })
 }
@@ -109,7 +110,7 @@ unsafe fn run(tx: mpsc::Sender<isize>) {
         lpszClassName: CLASS,
         ..Default::default()
     });
-    // Finestra normale ma mai mostrata: quelle "solo messaggi" non ricevono TaskbarCreated.
+    // Normal window but never shown: "message-only" ones do not receive TaskbarCreated.
     let Ok(win) = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("Minimalist Clip Board"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None) else {
         return;
     };
@@ -159,13 +160,19 @@ fn emit(e: Event) {
 fn tray_menu(win: HWND) {
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
-        for (id, text) in [(1, w!("Apri")), (2, w!("Impostazioni")), (3, w!("Svuota cronologia…")), (0, w!("")), (4, w!("Esci"))] {
+        for (id, text) in [
+            (1, tr("Open", "Apri")),
+            (2, tr("Settings", "Impostazioni")),
+            (3, tr("Clear history…", "Svuota cronologia…")),
+            (0, ""),
+            (4, tr("Exit", "Esci")),
+        ] {
             let kind = if id == 0 { MF_SEPARATOR } else { MF_STRING };
-            let _ = AppendMenuW(m, kind, id, text);
+            let _ = AppendMenuW(m, kind, id, &HSTRING::from(text));
         }
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
-        // Senza questo il menu resterebbe aperto cliccando altrove.
+        // Without this the menu would stay open when clicking elsewhere.
         let _ = SetForegroundWindow(win);
         let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, None, win, None).0;
         let _ = DestroyMenu(m);
@@ -173,8 +180,11 @@ fn tray_menu(win: HWND) {
             1 => emit(Event::Open),
             2 => emit(Event::Settings),
             3 => {
-                let q = w!("Vuoi eliminare tutta la cronologia?\n\nGli elementi fissati restano. L'operazione non si può annullare.");
-                if MessageBoxW(Some(win), q, w!("Minimalist Clip Board"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
+                let q = HSTRING::from(tr(
+                    "Delete the whole history?\n\nPinned items are kept. This cannot be undone.",
+                    "Vuoi eliminare tutta la cronologia?\n\nGli elementi fissati restano. L'operazione non si può annullare.",
+                ));
+                if MessageBoxW(Some(win), &q, w!("Minimalist Clip Board"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
                     emit(Event::Clear);
                 }
             }
@@ -219,13 +229,13 @@ unsafe extern "system" fn proc(win: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             let _ = DestroyWindow(win);
         }
         WM_DESTROY => PostQuitMessage(0),
-        _ if msg == TASKBAR.with(|t| *t) => tray(win, NIM_ADD, None), // Esplora risorse riavviato
+        _ if msg == TASKBAR.with(|t| *t) => tray(win, NIM_ADD, None), // Explorer restarted
         _ => return DefWindowProcW(win, msg, w, l),
     }
     LRESULT(0)
 }
 
-/// Finestre della barra delle applicazioni: non ci si può incollare.
+/// Taskbar windows: nothing can be pasted into them.
 pub fn foreground_target() -> isize {
     unsafe {
         let h = GetForegroundWindow();

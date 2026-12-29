@@ -1,8 +1,9 @@
+use crate::i18n::{self, tr};
 use crate::settings_view::{Draft, Reply};
 use crate::win::{self, At, Event, Service, Windows};
 use crate::worker::{self, Cmd};
 use minimalist_clip_board_core::menu::{decide, Action, KeyPress, MenuKey};
-use minimalist_clip_board_core::{all_exist, Controller, Hotkey, ItemId, Settings, Store, Summary, Target};
+use minimalist_clip_board_core::{all_exist, Controller, Hotkey, ItemId, Lang, Settings, Store, Summary, Target};
 use eframe::egui::{self, Align, Color32, Key, Layout, RichText};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::collections::HashSet;
@@ -12,12 +13,12 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::SeqCst};
 use std::sync::{mpsc, Arc, Mutex};
 
 const MENU_SIZE: (f32, f32) = (440.0, 346.0);
-const SETTINGS_SIZE: (f32, f32) = (540.0, 846.0);
+const SETTINGS_SIZE: (f32, f32) = (540.0, 884.0);
 const ROW: f32 = 26.0;
-/// Larghezza dell'area cliccabile del cestino.
+/// Width of the bin's clickable area.
 const BIN: f32 = 30.0;
 
-/// Stato condiviso tra finestra, servizio e lavoro in background.
+/// State shared between the window, the service and the background worker.
 pub struct Shared {
     ctx: egui::Context,
     window: isize,
@@ -27,13 +28,13 @@ pub struct Shared {
     opened: AtomicU32,
     changed: AtomicU32,
     missing: Mutex<HashSet<ItemId>>,
-    /// Problema da mostrare in cima alle Impostazioni.
+    /// Problem to show at the top of the Settings.
     problem: Mutex<Option<String>>,
 }
 
 impl Shared {
     fn open(&self, settings: bool) {
-        // Passando dal menu alle Impostazioni si conserva l'app di partenza.
+        // Going from the menu to the Settings keeps the original app.
         let fg = win::foreground_target();
         if fg != self.window {
             self.target.store(fg, SeqCst);
@@ -47,7 +48,7 @@ impl Shared {
         self.ctx.request_repaint();
     }
 
-    /// `restore`: rimette in primo piano l'app di partenza. No se l'utente ha cliccato altrove.
+    /// `restore`: brings the original app back to the front. Not when the user clicked elsewhere.
     fn close(&self, restore: bool) {
         if self.open.swap(false, SeqCst) {
             if restore {
@@ -67,7 +68,7 @@ struct App {
     shared: Arc<Shared>,
     service: Service,
     tx: mpsc::Sender<Cmd>,
-    /// Connessione di sola lettura: l'elenco non aspetta mai le scritture.
+    /// Connection used only for reading: the list never waits for writes.
     reader: Store,
     settings: Settings,
     plain_key: KeyPress,
@@ -86,14 +87,14 @@ struct App {
 
 impl App {
     fn reload(&mut self) {
-        self.items = self.reader.list(self.query.trim()).unwrap_or_else(|e| {
+        self.items = self.reader.list(self.query.trim(), i18n::lang()).unwrap_or_else(|e| {
             log(&e.to_string());
             Vec::new()
         });
         self.selected = self.selected.min(self.items.len().saturating_sub(1));
     }
 
-    /// Controlla in background quali file esistono ancora.
+    /// Checks in the background which files still exist.
     fn check_files(&self) {
         let files: Vec<_> = self.items.iter().filter(|i| !i.paths.is_empty()).map(|i| (i.id, i.paths.clone())).collect();
         let shared = self.shared.clone();
@@ -117,7 +118,7 @@ impl App {
         }
         let id = item.id;
         let target = Some(self.shared.target.load(SeqCst)).filter(|t| *t != 0).map(Target);
-        // Prima si chiude, poi si incolla: il menu sparisce anche se l'incolla fallisce.
+        // Close first, then paste: the menu goes away even if pasting fails.
         self.shared.close(true);
         let _ = self.tx.send(Cmd::Choose { id, plain, target });
     }
@@ -142,14 +143,14 @@ impl App {
         }
     }
 
-    /// Toglie i tasti del menu dagli eventi, prima che li veda la casella di ricerca.
+    /// Takes the menu keys out of the events before the search box sees them.
     fn take_keys(&mut self, ui: &egui::Ui) {
         let mut actions = Vec::new();
         ui.input_mut(|input| {
             let mut drop_text = false;
             input.events.retain(|e| {
                 match e {
-                    // Il carattere di un tasto già usato arriva subito dopo il tasto.
+                    // The character of a key already used arrives right after the key.
                     egui::Event::Text(_) if std::mem::take(&mut drop_text) => return false,
                     egui::Event::Key { key, physical_key, pressed: true, modifiers, repeat, .. } => {
                         drop_text = false;
@@ -157,7 +158,7 @@ impl App {
                         let press = KeyPress { key, shift: modifiers.shift, ctrl: modifiers.ctrl };
                         let a = decide(press, self.query.is_empty(), self.selected, self.items.len(), &self.plain_key);
                         if a != Action::None {
-                            // Tenendo premuto il tasto si eliminerebbe un elemento dopo l'altro.
+                            // Holding the key down would delete one item after another.
                             if !(*repeat && matches!(a, Action::Delete | Action::TogglePin)) {
                                 actions.push(a);
                             }
@@ -172,7 +173,7 @@ impl App {
         });
         for a in actions {
             self.act(a);
-            // Dopo la scelta il menu è chiuso: un secondo Invio nello stesso istante non conta.
+            // After a choice the menu is closed: a second Enter at the same instant does not count.
             if !self.shared.open.load(SeqCst) {
                 break;
             }
@@ -184,7 +185,7 @@ impl App {
         if !self.shared.open.load(SeqCst) {
             return;
         }
-        let search = egui::TextEdit::singleline(&mut self.query).hint_text("Cerca").desired_width(f32::INFINITY).margin(egui::vec2(8.0, 6.0));
+        let search = egui::TextEdit::singleline(&mut self.query).hint_text(tr("Search", "Cerca")).desired_width(f32::INFINITY).margin(egui::vec2(8.0, 6.0));
         let r = ui.add(search);
         r.request_focus();
         if r.changed() {
@@ -200,7 +201,7 @@ impl App {
             ui.set_min_height(list_height);
             if self.items.is_empty() {
                 ui.centered_and_justified(|ui| {
-                    ui.weak(if self.query.is_empty() { "Copia qualcosa: apparirà qui" } else { "Nessun risultato" });
+                    ui.weak(if self.query.is_empty() { tr("Copy something: it will appear here", "Copia qualcosa: apparirà qui") } else { tr("No results", "Nessun risultato") });
                 });
                 return;
             }
@@ -223,7 +224,7 @@ impl App {
         match clicked {
             Some((i, Click::Pick)) => self.pick(i, false),
             Some((i, Click::Delete)) => {
-                // Con un doppio clic il secondo cadrebbe sull'elemento salito al suo posto.
+                // On a double click the second one would hit the item that moved up into its place.
                 let now = ui.input(|i| i.time);
                 if now - self.last_bin > 0.5 {
                     self.last_bin = now;
@@ -234,11 +235,11 @@ impl App {
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.button("Impostazioni").clicked() {
+            if ui.button(tr("Settings", "Impostazioni")).clicked() {
                 self.shared.open(true);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.weak(format!("{}: solo testo", crate::settings_view::plain_label(&self.settings.plain_paste_key)));
+                ui.weak(format!("{}: {}", crate::settings_view::plain_label(&self.settings.plain_paste_key), tr("text only", "solo testo")));
             });
         });
     }
@@ -268,12 +269,20 @@ impl App {
     }
 
     fn apply(&mut self, new: &Settings) -> Result<(), String> {
-        let hotkey = Hotkey::parse(&new.hotkey).ok_or("Questa scorciatoia bloccherebbe un tasto di uso comune. Aggiungi Ctrl, Alt o Win.")?;
+        let hotkey = Hotkey::parse(&new.hotkey).ok_or(tr(
+            "This shortcut would block a commonly used key. Add Ctrl, Alt or Win.",
+            "Questa scorciatoia bloccherebbe un tasto di uso comune. Aggiungi Ctrl, Alt o Win.",
+        ))?;
         if !self.service.set_hotkey(&hotkey) {
-            return Err("Questa scorciatoia è già usata da un altro programma. Scegline un'altra.".into());
+            return Err(tr(
+                "This shortcut is already used by another program. Choose a different one.",
+                "Questa scorciatoia è già usata da un altro programma. Scegline un'altra.",
+            )
+            .into());
         }
-        new.save(&data_dir().join("impostazioni.toml")).map_err(|e| format!("Non riesco a salvare: {e}"))?;
-        win::set_autostart(new.autostart).map_err(|e| format!("Avvio automatico non modificato: {e}"))?;
+        new.save(&data_dir().join("impostazioni.toml")).map_err(|e| format!("{}: {e}", tr("Could not save", "Non riesco a salvare")))?;
+        win::set_autostart(new.autostart).map_err(|e| format!("{}: {e}", tr("Start with Windows not changed", "Avvio automatico non modificato")))?;
+        i18n::set(new.language);
         self.settings = new.clone();
         self.plain_key = plain_key(&new.plain_paste_key);
         let _ = self.tx.send(Cmd::Settings(Box::new(new.clone())));
@@ -286,7 +295,7 @@ enum Click {
     Delete,
 }
 
-/// Una riga dell'elenco, con il cestino a destra.
+/// A row of the list, with the bin on the right.
 fn row(ui: &mut egui::Ui, i: usize, item: &Summary, selected: bool, missing: bool) -> Option<Click> {
     let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
     let v = ui.visuals();
@@ -300,17 +309,17 @@ fn row(ui: &mut egui::Ui, i: usize, item: &Summary, selected: bool, missing: boo
     } else if r.hovered() {
         ui.painter().rect_filled(rect, 5.0, v.widgets.hovered.weak_bg_fill);
     }
-    // Dichiarato dopo la riga, quindi ha la precedenza sul clic.
+    // Declared after the row, so it takes precedence for clicks.
     let bin_rect = egui::Rect::from_min_max(egui::pos2(rect.right() - BIN, rect.top()), rect.max);
-    let bin = ui.interact(bin_rect, r.id.with("cestino"), egui::Sense::click());
+    let bin = ui.interact(bin_rect, r.id.with("bin"), egui::Sense::click());
     let second = if selected && !missing { text } else { weak };
     let mut line = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(rect.min + egui::vec2(8.0, 0.0), egui::pos2(bin_rect.left() - 4.0, rect.bottom()))).layout(Layout::right_to_left(Align::Center)));
     line.spacing_mut().item_spacing.x = 8.0;
     let label = |s: &str, c: Color32| egui::Label::new(RichText::new(s).color(c)).selectable(false);
     let kind = match (missing, item.pinned) {
-        (true, _) => "non disponibile".to_string(),
-        (_, true) if item.kind.is_empty() => "fissato".into(),
-        (_, true) => format!("{} · fissato", item.kind),
+        (true, _) => tr("not available", "non disponibile").to_string(),
+        (_, true) if item.kind.is_empty() => tr("pinned", "fissato").into(),
+        (_, true) => format!("{} · {}", item.kind, tr("pinned", "fissato")),
         _ => item.kind.clone(),
     };
     if !kind.is_empty() {
@@ -343,7 +352,7 @@ fn draw_bin(p: &egui::Painter, c: egui::Pos2, color: Color32) {
 }
 
 fn menu_key(key: Key, physical: Option<Key>) -> Option<MenuKey> {
-    // Le cifre si leggono dalla posizione: sulla tastiera italiana Maiusc+1 è "!".
+    // Digits are read by position: on an Italian keyboard Shift+1 is "!".
     let digit = |k: Key| {
         [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9]
             .iter()
@@ -364,18 +373,18 @@ fn menu_key(key: Key, physical: Option<Key>) -> Option<MenuKey> {
 fn plain_key(s: &str) -> KeyPress {
     let s = s.to_lowercase();
     let (shift, ctrl) = (s.contains("shift"), s.contains("ctrl"));
-    // Invio da solo incolla con gli stili: un valore non valido torna a Maiusc+Invio.
+    // Enter alone pastes with styles: an invalid value goes back to Shift+Enter.
     KeyPress { key: MenuKey::Enter, shift: shift || !ctrl, ctrl }
 }
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        // Alt+F4 chiude il menu, non il programma: per uscire c'è l'icona.
+        // Alt+F4 closes the menu, not the program: the icon is there to exit.
         if ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.shared.close(true);
         }
-        // eframe mostra la finestra dopo il primo fotogramma: finché è chiusa va nascosta.
+        // eframe shows the window after the first frame: while closed it must be hidden.
         if self.frames < 5 {
             self.frames += 1;
             if self.frames > 1 && !self.shared.open.load(SeqCst) {
@@ -428,15 +437,15 @@ pub fn now_ms() -> i64 {
     std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis() as i64)
 }
 
-/// La cartella, come la voce di avvio automatico e gli altri nomi interni `GestoreAppunti`,
-/// conserva il nome precedente del programma: chi lo usava già ritrova cronologia e impostazioni.
+/// The folder, like the autostart entry and the other internal `GestoreAppunti` names,
+/// keeps the program's earlier name: existing users find their history and settings again.
 pub fn data_dir() -> PathBuf {
     std::env::var_os("APPUNTI_DATI").map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("GestoreAppunti")
     })
 }
 
-/// Solo eventi ed errori: mai testi, nomi di file o titoli di finestre.
+/// Only events and errors: never texts, file names or window titles.
 pub fn log(msg: &str) {
     let p = data_dir().join("registro.txt");
     if std::fs::metadata(&p).is_ok_and(|m| m.len() > 200_000) {
@@ -449,8 +458,8 @@ pub fn log(msg: &str) {
 
 const DAMAGED: &str = "cronologia-rovinata-";
 
-/// Una cronologia rovinata non deve impedire l'avvio: la si mette da parte.
-/// Per ogni altro errore (disco pieno, permessi) il file buono non si tocca.
+/// A damaged history must not prevent startup: it is set aside.
+/// For any other error (full disk, permissions) the good file is left alone.
 fn open_store(notes: &mut Vec<String>) -> Result<Store, String> {
     let db = data_dir().join("cronologia.db");
     match Store::open(&db) {
@@ -461,7 +470,11 @@ fn open_store(notes: &mut Vec<String>) -> Result<Store, String> {
             for ext in ["-wal", "-shm"] {
                 let _ = std::fs::rename(data_dir().join(format!("cronologia.db{ext}")), data_dir().join(format!("{aside}{ext}")));
             }
-            notes.push("La cronologia era rovinata: ne ho iniziata una nuova e ho conservato il vecchio file.".into());
+            notes.push(tr(
+                "The history was damaged: a new one was started and the old file was kept.",
+                "La cronologia era rovinata: ne ho iniziata una nuova e ho conservato il vecchio file.",
+            )
+            .into());
             Store::open(&db).map_err(|e| e.to_string())
         }
         r => r.map_err(|e| e.to_string()),
@@ -490,11 +503,19 @@ fn native_font(ctx: &egui::Context) {
 }
 
 fn start(cc: &eframe::CreationContext) -> Result<App, Box<dyn std::error::Error + Send + Sync>> {
-    let RawWindowHandle::Win32(h) = cc.window_handle()?.as_raw() else { return Err("finestra non valida".into()) };
+    let RawWindowHandle::Win32(h) = cc.window_handle()?.as_raw() else { return Err("invalid window".into()) };
     native_font(&cc.egui_ctx);
     let mut notes = Vec::new();
     let (settings, problem) = Settings::load(&data_dir().join("impostazioni.toml"));
-    notes.extend(problem);
+    i18n::set(settings.language);
+    if let Some(p) = problem {
+        log(&format!("settings: {p}"));
+        let what = tr(
+            "Settings could not be read, so the defaults are in use. The original was saved with a .bak extension",
+            "Impostazioni illeggibili, uso i valori iniziali. L'originale è salvato con estensione .bak",
+        );
+        notes.push(format!("{what} ({p})."));
+    }
     let store = open_store(&mut notes)?;
     let reader = Store::open(&data_dir().join("cronologia.db"))?;
 
@@ -524,18 +545,25 @@ fn start(cc: &eframe::CreationContext) -> Result<App, Box<dyn std::error::Error 
             }
         }
     };
-    let service = Service::start(Box::new(handler)).ok_or("servizio non avviato")?;
+    let service = Service::start(Box::new(handler)).ok_or("service not started")?;
 
     let hotkey = Hotkey::parse(&settings.hotkey).unwrap_or_else(|| Hotkey::parse("Shift+Alt+V").unwrap());
+    let key = hotkey.label(i18n::lang());
     if service.set_hotkey(&hotkey) {
-        notes.push(format!("Attivo. Premi {} per aprire il menu.", hotkey.label()));
+        notes.push(match i18n::lang() {
+            Lang::En => format!("Running. Press {key} to open the menu."),
+            Lang::It => format!("Attivo. Premi {key} per aprire il menu."),
+        });
     } else {
         *shared.problem.lock().unwrap() =
-            Some(format!("{} è già usata da un altro programma. Scegli un'altra scorciatoia.", hotkey.label()));
+            Some(match i18n::lang() {
+                Lang::En => format!("{key} is already used by another program. Choose a different shortcut."),
+                Lang::It => format!("{key} è già usata da un altro programma. Scegli un'altra scorciatoia."),
+            });
         shared.open(true);
     }
     if let Err(e) = win::set_autostart(settings.autostart) {
-        log(&format!("avvio automatico: {e}"));
+        log(&format!("autostart: {e}"));
     }
     if !notes.is_empty() {
         service.notify(&notes.join("\n"));
@@ -544,7 +572,7 @@ fn start(cc: &eframe::CreationContext) -> Result<App, Box<dyn std::error::Error 
     let controller = Controller::new(store, settings.clone(), Windows { owner: service.window });
     let s = shared.clone();
     std::thread::spawn(move || worker::run(controller, rx, s, service));
-    log("avviato");
+    log("started");
     Ok(App {
         plain_key: plain_key(&settings.plain_paste_key),
         shared, service, tx, reader, settings,
@@ -558,7 +586,7 @@ pub fn main() {
         return;
     }
     if let Err(e) = std::fs::create_dir_all(data_dir()) {
-        return win::message(&format!("Non riesco a creare la cartella dei dati: {e}"));
+        return win::message(&format!("Could not create the data folder: {e}"));
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -571,7 +599,7 @@ pub fn main() {
         ..Default::default()
     };
     if let Err(e) = eframe::run_native("minimalist-clip-board", options, Box::new(|cc| Ok(Box::new(start(cc)?)))) {
-        log(&format!("avvio non riuscito: {e}"));
-        win::message(&format!("Il programma non si avvia: {e}"));
+        log(&format!("startup failed: {e}"));
+        win::message(&format!("{}: {e}", tr("The program could not start", "Il programma non si avvia")));
     }
 }

@@ -1,8 +1,8 @@
-# Componenti di terze parti
+# Third-party components
 
-Il programma include i componenti elencati, ciascuno con la propria licenza.
+The program includes the components listed below, each under its own license.
 
-| Componente | Licenza | Sorgenti |
+| Component | License | Source |
 |---|---|---|
 | accesskit 0.25.2 | MIT OR Apache-2.0 | https://github.com/AccessKit/accesskit |
 | adler2 2.0.1 | 0BSD OR MIT OR Apache-2.0 | https://github.com/oyvindln/adler2 |
@@ -165,7 +165,7 @@ Il programma include i componenti elencati, ciascuno con la propria licenza.
 | zlib-rs 0.6.10 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij 1.0.23 | MIT | https://github.com/dtolnay/zmij |
 
-## Testi delle licenze
+## License texts
 
 ### adler2 2.0.1
 

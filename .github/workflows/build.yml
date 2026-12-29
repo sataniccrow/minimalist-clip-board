@@ -1,8 +1,8 @@
-name: Compilazione
+name: Build
 on:
   push:
   pull_request:
-  workflow_dispatch: # avvio a mano: prepara anche la bozza di release
+  workflow_dispatch: # started by hand: also prepares the draft release
 permissions:
   contents: read
 jobs:
@@ -18,8 +18,8 @@ jobs:
           name: minimalist-clip-board
           path: target/release/minimalist-clip-board.exe
 
-  # Solo avviando a mano: crea una bozza, visibile a chi gestisce il repository finché non la pubblica.
-  bozza-release:
+  # Only when started by hand: creates a draft, visible to the maintainers until they publish it.
+  draft-release:
     if: github.event_name == 'workflow_dispatch'
     needs: windows
     runs-on: ubuntu-latest
@@ -33,9 +33,9 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          versione=$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml)
-          pacchetto=minimalist-clip-board-$versione-windows-x64.zip
-          zip "$pacchetto" minimalist-clip-board.exe README.md README.it.md LICENSE TERZE-PARTI.md
-          sha256sum "$pacchetto" > "$pacchetto.sha256"
-          gh release create "v$versione" "$pacchetto" "$pacchetto.sha256" \
-            --draft --target "$GITHUB_SHA" --title "Minimalist Clip Board $versione" --generate-notes
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml)
+          package=minimalist-clip-board-$version-windows-x64.zip
+          zip "$package" minimalist-clip-board.exe README.md README.it.md LICENSE THIRD-PARTY.md
+          sha256sum "$package" > "$package.sha256"
+          gh release create "v$version" "$package" "$package.sha256" \
+            --draft --target "$GITHUB_SHA" --title "Minimalist Clip Board $version" --generate-notes

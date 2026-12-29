@@ -1,5 +1,5 @@
 use minimalist_clip_board_core::menu::{decide, place, Action::*, KeyPress, MenuKey as K};
-use minimalist_clip_board_core::Hotkey;
+use minimalist_clip_board_core::{Hotkey, Lang};
 
 fn k(key: K) -> KeyPress {
     KeyPress { key, shift: false, ctrl: false }
@@ -41,7 +41,7 @@ fn other_keys() {
     assert_eq!(d(k(K::Down)), Move(1));
     assert_eq!(d(k(K::Up)), Move(-1));
     assert_eq!(d(k(K::Delete)), Delete);
-    // Mentre si cerca, Canc corregge il testo.
+    // While searching, Del edits the text.
     assert_eq!(decide(k(K::Delete), false, 0, 3, &PLAIN), None);
     assert_eq!(decide(ctrl(K::Delete), false, 0, 3, &PLAIN), Delete);
     assert_eq!(d(ctrl(K::P)), TogglePin);
@@ -63,11 +63,11 @@ fn hotkeys() {
     let h = Hotkey::parse("Shift+Alt+V").unwrap();
     assert!(h.shift && h.alt && !h.ctrl && !h.win && h.key == "V");
     assert_eq!(h.to_string(), "Shift+Alt+V");
-    assert_eq!(h.label(), "Maiusc+Alt+V");
+    assert_eq!((h.label(Lang::En).as_str(), h.label(Lang::It).as_str()), ("Shift+Alt+V", "Maiusc+Alt+V"));
     assert_eq!(Hotkey::parse("ctrl + space").unwrap().to_string(), "Ctrl+Space");
     assert!(Hotkey::parse("F9").is_some());
-    // Senza Ctrl, Alt o Win bloccherebbe un tasto normale in tutti i programmi.
-    for bad in ["V", "Shift+V", "", "Ctrl", "Ctrl+Pippo", "Ctrl+V"] {
+    // Without Ctrl, Alt or Win it would block an ordinary key in every program.
+    for bad in ["V", "Shift+V", "", "Ctrl", "Ctrl+Foo", "Ctrl+V"] {
         assert!(Hotkey::parse(bad).is_none(), "{bad}");
     }
 }

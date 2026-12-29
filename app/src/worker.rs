@@ -1,5 +1,6 @@
-//! Tutto ciò che scrive nella cronologia o può essere lento, fuori dal thread della finestra.
+//! Everything that writes to the history or can be slow, away from the window's thread.
 use crate::app::{log, now_ms, Shared};
+use crate::i18n::tr;
 use crate::win::{Service, Windows};
 use minimalist_clip_board_core::{Controller, ItemId, Outcome, Settings, Target};
 use std::error::Error;
@@ -12,9 +13,9 @@ pub enum Cmd {
     Choose { id: ItemId, plain: bool, target: Option<Target> },
     Pin(ItemId, bool),
     Delete(ItemId),
-    /// Tutto tranne i fissati.
+    /// Everything except pinned items.
     Clear,
-    /// Tutto, fissati e appunti di Windows compresi.
+    /// Everything, pinned items and the Windows clipboard included.
     ClearAll,
     Settings(Box<Settings>),
 }
@@ -23,7 +24,7 @@ pub fn run(mut c: Controller<Windows>, rx: Receiver<Cmd>, shared: Arc<Shared>, s
     let check = |c: &mut Controller<Windows>| match c.tick(now_ms()) {
         Ok(changed) => changed,
         Err(e) => {
-            log(&format!("pulizia: {e}"));
+            log(&format!("cleanup: {e}"));
             false
         }
     };
@@ -31,13 +32,13 @@ pub fn run(mut c: Controller<Windows>, rx: Receiver<Cmd>, shared: Arc<Shared>, s
     loop {
         let mut changed = match rx.recv_timeout(Duration::from_secs(3600)) {
             Ok(cmd) => handle(&mut c, cmd, &service).unwrap_or_else(|e| {
-                log(&format!("errore: {e}"));
+                log(&format!("error: {e}"));
                 true
             }),
             Err(RecvTimeoutError::Timeout) => false,
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        // Anche dopo ogni comando: chi copia spesso non lascerebbe mai scadere l'attesa.
+        // After every command too: someone who copies often would never let the wait time out.
         changed |= check(&mut c);
         if changed {
             shared.history_changed();
@@ -50,14 +51,23 @@ fn handle(c: &mut Controller<Windows>, cmd: Cmd, service: &Service) -> Result<bo
         Cmd::ClipboardChanged => return c.on_clipboard_change(now_ms()),
         Cmd::Choose { id, plain, target } => match c.choose(id, plain, target, now_ms()) {
             Ok(Outcome::Pasted) => {}
-            Ok(Outcome::LeftOnClipboard(None)) => service.notify("L'elemento è negli appunti: premi Ctrl+V dove vuoi incollarlo."),
+            Ok(Outcome::LeftOnClipboard(None)) => service.notify(tr(
+                "The item is on the clipboard: press Ctrl+V where you want to paste it.",
+                "L'elemento è negli appunti: premi Ctrl+V dove vuoi incollarlo.",
+            )),
             Ok(Outcome::LeftOnClipboard(Some(e))) => {
-                log(&format!("incolla non riuscito: {e:?}"));
-                service.notify("Non riesco a incollare in questo programma. L'elemento è negli appunti: premi Ctrl+V.");
+                log(&format!("paste failed: {e:?}"));
+                service.notify(tr(
+                    "Could not paste into this program. The item is on the clipboard: press Ctrl+V.",
+                    "Non riesco a incollare in questo programma. L'elemento è negli appunti: premi Ctrl+V.",
+                ));
             }
-            Ok(Outcome::Missing) => service.notify("Il file non è più disponibile."),
+            Ok(Outcome::Missing) => service.notify(tr("The file is no longer available.", "Il file non è più disponibile.")),
             Err(e) => {
-                service.notify("Non riesco a usare gli appunti in questo momento. Riprova.");
+                service.notify(tr(
+                    "The clipboard cannot be used right now. Try again.",
+                    "Non riesco a usare gli appunti in questo momento. Riprova.",
+                ));
                 return Err(e);
             }
         },
@@ -68,8 +78,11 @@ fn handle(c: &mut Controller<Windows>, cmd: Cmd, service: &Service) -> Result<bo
             let cleared = c.store_mut().clear_all();
             crate::app::remove_damaged_history();
             if let Err(e) = crate::win::empty_clipboard(service) {
-                log(&format!("appunti non svuotati: {e}"));
-                service.notify("L'ultimo elemento copiato è ancora negli appunti di Windows.");
+                log(&format!("clipboard not emptied: {e}"));
+                service.notify(tr(
+                    "The last item you copied is still on the Windows clipboard.",
+                    "L'ultimo elemento copiato è ancora negli appunti di Windows.",
+                ));
             }
             told(service, cleared)?;
         }
@@ -86,10 +99,10 @@ fn handle(c: &mut Controller<Windows>, cmd: Cmd, service: &Service) -> Result<bo
     Ok(true)
 }
 
-/// Un'eliminazione fallita va detta: chi l'ha chiesta crede che i dati non ci siano più.
+/// A failed deletion must be reported: whoever asked for it believes the data is gone.
 fn told<T, E>(service: &Service, r: Result<T, E>) -> Result<T, E> {
     if r.is_err() {
-        service.notify("Non sono riuscito a eliminare. Riprova.");
+        service.notify(tr("Could not delete. Try again.", "Non sono riuscito a eliminare. Riprova."));
     }
     r
 }

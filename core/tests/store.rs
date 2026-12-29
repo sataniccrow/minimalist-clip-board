@@ -1,4 +1,4 @@
-use minimalist_clip_board_core::{Content, ItemId, Store};
+use minimalist_clip_board_core::{Content, ItemId, Lang, Store};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 
@@ -11,7 +11,7 @@ fn new() -> (tempfile::TempDir, Store) {
     (d, s)
 }
 fn labels(s: &Store, q: &str) -> Vec<String> {
-    s.list(q).unwrap().into_iter().map(|i| i.label).collect()
+    s.list(q, Lang::En).unwrap().into_iter().map(|i| i.label).collect()
 }
 
 #[test]
@@ -99,32 +99,71 @@ fn search_wildcards_are_literal() {
     assert!(labels(&s, "1_00").is_empty());
 }
 
+/// (label, kind) of the newest item, in English and in Italian.
+fn newest(s: &Store) -> [(String, String); 2] {
+    [Lang::En, Lang::It].map(|l| {
+        let i = s.list("", l).unwrap().remove(0);
+        (i.label, i.kind)
+    })
+}
+
 #[test]
 fn labels_and_kinds() {
     let (_d, mut s) = new();
-    let mut kind = |c: Content| {
+    let mut check = |c: Content, en: (&str, &str), it: (&str, &str)| {
         s.record(&c, 1).unwrap();
-        let i = s.list("").unwrap().remove(0);
-        (i.label, i.kind)
+        assert_eq!(newest(&s), [en, it].map(|(a, b)| (a.to_string(), b.to_string())));
     };
-    let file = |p: &str| Content::Files(vec![PathBuf::from(p)]);
-    assert_eq!(kind(Content::Image { png: vec![1], width: 800, height: 600 }).0, "Immagine, 800×600");
-    assert_eq!(kind(file(r"C:\x\fatture.XLSX")), ("fatture.XLSX".into(), "Excel".into()));
-    assert_eq!(kind(file(r"C:\x\backup.7z")).1, "Archivio");
-    assert_eq!(kind(file(r"C:\x\dati.qwe")).1, "File QWE");
-    assert_eq!(kind(file(r"C:\x\LEGGIMI")).1, "File");
-    assert_eq!(kind(Content::Files(vec!["/tmp/a.txt".into(), "/tmp/b.txt".into()])).0, "a.txt e un altro");
-    assert_eq!(kind(Content::Files(vec!["/a".into(), "/b".into(), "/c".into()])).0, "a e altri 2");
-    assert_eq!(kind(text("\n\n   Titolo  \nresto")).0, "Titolo");
-    assert_eq!(kind(text("   \n ")).0, "(spazi)");
-    assert_eq!(kind(text(&"è".repeat(500))).0.chars().count(), 200);
+    let files = |p: &[&str]| Content::Files(p.iter().map(PathBuf::from).collect());
+    check(Content::Image { png: vec![1], width: 800, height: 600 }, ("Image, 800×600", "Image"), ("Immagine, 800×600", "Immagine"));
+    check(files(&[r"C:\x\invoices.XLSX"]), ("invoices.XLSX", "Excel"), ("invoices.XLSX", "Excel"));
+    check(files(&[r"C:\x\backup.7z"]), ("backup.7z", "Archive"), ("backup.7z", "Archivio"));
+    check(files(&[r"C:\x\data.qwe"]), ("data.qwe", "QWE file"), ("data.qwe", "File QWE"));
+    check(files(&[r"C:\x\README"]), ("README", "File"), ("README", "File"));
+    check(files(&["/tmp/a.txt", "/tmp/b.txt"]), ("a.txt and 1 more", "2 files"), ("a.txt e un altro", "2 file"));
+    check(files(&["/a", "/b", "/c"]), ("a and 2 more", "3 files"), ("a e altri 2", "3 file"));
+    check(text("\n\n   Title  \nrest"), ("Title", ""), ("Title", ""));
+    check(text("   \n "), ("(blank)", ""), ("(spazi)", ""));
+    let long = "è".repeat(200);
+    check(text(&"è".repeat(500)), (&long, ""), (&long, ""));
 }
 
 #[test]
 fn folder_kind() {
     let (d, mut s) = new();
     s.record(&Content::Files(vec![d.path().to_path_buf()]), 1).unwrap();
-    assert_eq!(s.list("").unwrap()[0].kind, "Cartella");
+    assert_eq!(newest(&s).map(|i| i.1), ["Folder", "Cartella"]);
+}
+
+#[test]
+fn images_are_found_in_both_languages() {
+    let (_d, mut s) = new();
+    s.record(&Content::Image { png: vec![1], width: 800, height: 600 }, 1).unwrap();
+    for q in ["image", "Immagine", "800×600"] {
+        assert_eq!(labels(&s, q), ["Image, 800×600"], "{q}");
+    }
+}
+
+/// Histories written when the interface was only in Italian follow the current language too.
+#[test]
+fn history_from_italian_only_version() {
+    let (d, mut s) = new();
+    s.record(&Content::Files(vec![PathBuf::from(r"C:\Photos")]), 1).unwrap();
+    s.record(&Content::Image { png: vec![1], width: 8, height: 6 }, 2).unwrap();
+    drop(s);
+    let p = d.path().join("a.db");
+    let db = rusqlite::Connection::open(&p).unwrap();
+    db.execute_batch(
+        "UPDATE items SET label='Immagine, 8×6', kind='Immagine', search='immagine, 8×6' WHERE width IS NOT NULL;
+         UPDATE items SET label='Photos', kind='Cartella' WHERE paths IS NOT NULL;",
+    )
+    .unwrap();
+    drop(db);
+    let s = Store::open(&p).unwrap();
+    let got = |l| s.list("", l).unwrap().into_iter().map(|i| (i.label, i.kind)).collect::<Vec<_>>();
+    assert_eq!(got(Lang::En), [("Image, 8×6".into(), "Image".into()), ("Photos".into(), "Folder".to_string())]);
+    assert_eq!(got(Lang::It), [("Immagine, 8×6".into(), "Immagine".into()), ("Photos".into(), "Cartella".to_string())]);
+    assert_eq!((labels(&s, "image").len(), labels(&s, "immagine").len()), (1, 1));
 }
 
 #[test]
@@ -144,11 +183,11 @@ fn reopen_keeps_items() {
     s.set_pinned(a, true).unwrap();
     drop(s);
     let s = Store::open(&d.path().join("a.db")).unwrap();
-    let got: Vec<_> = s.list("").unwrap().into_iter().map(|i| (i.label, i.pinned)).collect();
+    let got: Vec<_> = s.list("", Lang::En).unwrap().into_iter().map(|i| (i.label, i.pinned)).collect();
     assert_eq!(got, [("B".to_string(), false), ("A".to_string(), true)]);
 }
 
-/// Processo figlio di `survives_kill`: conferma ogni elemento dopo averlo salvato.
+/// Child process of `survives_kill`: confirms each item after saving it.
 #[test]
 #[ignore]
 fn child_writer() {
@@ -156,7 +195,7 @@ fn child_writer() {
     let mut s = Store::open(db.as_ref()).unwrap();
     let mut err = std::io::stderr();
     for i in 0.. {
-        s.record(&text(&format!("elemento {i} {}", "x".repeat(5000))), i).unwrap();
+        s.record(&text(&format!("item {i} {}", "x".repeat(5000))), i).unwrap();
         writeln!(err, "OK {i}").unwrap();
     }
 }
@@ -185,12 +224,12 @@ fn survives_kill() {
         child.wait().unwrap();
         let s = Store::open(&db).unwrap();
         assert!(s.is_intact().unwrap());
-        assert!(s.list("").unwrap().len() as i64 > last);
+        assert!(s.list("", Lang::En).unwrap().len() as i64 > last);
     }
 }
 
-/// Un file rovinato solo in parte si apre, ma poi ogni operazione fallisce:
-/// va riconosciuto all'apertura, o sembrerebbe una cronologia vuota.
+/// A partly damaged file opens, but then every operation fails:
+/// it must be detected when opening, or it would look like an empty history.
 #[test]
 fn damaged_file_is_reported_at_open() {
     let (d, mut s) = new();
@@ -207,6 +246,6 @@ fn damaged_file_is_reported_at_open() {
 
     std::fs::write(&p, "non è un database, ma è abbastanza lungo da sembrare qualcosa".repeat(50)).unwrap();
     assert!(Store::open(&p).err().unwrap().is_corrupt());
-    // Una cartella al posto del file è un errore, ma non una cronologia rovinata.
+    // A folder in place of the file is an error, but not a damaged history.
     assert!(!Store::open(d.path()).err().unwrap().is_corrupt());
 }

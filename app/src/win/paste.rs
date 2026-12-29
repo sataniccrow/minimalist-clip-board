@@ -14,16 +14,16 @@ pub fn paste_into(target: HWND) -> Result<(), PasteError> {
     }
     let mut pid = 0;
     let thread = unsafe { GetWindowThreadProcessId(target, Some(&mut pid)) };
-    // Windows scarta in silenzio i tasti inviati a un'app con privilegi superiori.
+    // Windows silently drops keys sent to an app with higher privileges.
     if is_elevated(pid) && !is_elevated(std::process::id()) {
         return Err(PasteError::Elevated);
     }
     wait_foreground(target)?;
     wait_inner_focus(target, thread);
 
-    // L'app ha visto premere i tasti della scorciatoia ma non il rilascio, andato al menu:
-    // lo ripetiamo sempre. Ctrl va premuto prima, così il rilascio di Alt o Win non apre
-    // menu. Il blocco è unico, quindi un tasto ancora premuto non può inserirsi.
+    // The app saw the shortcut keys go down but not their release, which went to the menu:
+    // we always repeat it. Ctrl must be pressed first, so releasing Alt or Win does not open
+    // menus. It is a single block, so a key still held down cannot slip in.
     let mut seq = vec![key(VK_LCONTROL, false)];
     seq.extend(
         [VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_RCONTROL, VK_LWIN, VK_RWIN]
@@ -50,7 +50,7 @@ fn wait_foreground(target: HWND) -> Result<(), PasteError> {
     Ok(())
 }
 
-/// Finestra e riquadro che avevano il focus all'apertura del menu.
+/// Window and pane that had the focus when the menu was opened.
 static FOCUS: Mutex<(isize, isize)> = Mutex::new((0, 0));
 
 pub fn remember_focus(window: HWND) {
@@ -67,9 +67,9 @@ fn focus_of(thread: u32) -> HWND {
     g.hwndFocus
 }
 
-/// La finestra è in primo piano prima che il suo riquadro riabbia il focus: i tasti inviati
-/// in quell'intervallo vanno persi. In Esplora file il focus passa anche da riquadri
-/// intermedi, quindi si aspetta proprio quello di partenza.
+/// The window comes to the front before its pane gets the focus back: keys sent
+/// in that interval are lost. In File Explorer the focus also passes through intermediate
+/// panes, so we wait for exactly the original one.
 fn wait_inner_focus(target: HWND, thread: u32) {
     let (window, focus) = *FOCUS.lock().unwrap();
     let wanted = if window == target.0 as isize { focus } else { 0 };
@@ -84,7 +84,7 @@ fn wait_inner_focus(target: HWND, thread: u32) {
     }
     std::thread::sleep(Duration::from_millis(40));
     crate::app::log(&format!(
-        "incolla in {} riquadro={} ritrovato={} attesa={}ms",
+        "paste into {} pane={} matched={} wait={}ms",
         class_of(target), class_of(now), now.0 as isize == wanted, start.elapsed().as_millis()
     ));
 }
@@ -114,7 +114,7 @@ fn is_elevated(pid: u32) -> bool {
         let opened = OpenProcessToken(process, TOKEN_QUERY, &mut token);
         let _ = CloseHandle(process);
         if let Err(e) = opened {
-            return e.code() == E_ACCESSDENIED; // negato proprio perché ha privilegi superiori
+            return e.code() == E_ACCESSDENIED; // denied precisely because it has higher privileges
         }
         let (mut e, mut n) = (TOKEN_ELEVATION::default(), 0);
         let ok = GetTokenInformation(token, TokenElevation, Some(&mut e as *mut _ as _), size_of::<TOKEN_ELEVATION>() as u32, &mut n);

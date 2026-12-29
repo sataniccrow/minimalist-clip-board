@@ -1,3 +1,4 @@
+use crate::Lang;
 use std::fmt;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -6,7 +7,7 @@ pub struct Hotkey {
     pub alt: bool,
     pub shift: bool,
     pub win: bool,
-    /// Uno dei valori di `Hotkey::keys()`.
+    /// One of the values of `Hotkey::keys()`.
     pub key: String,
 }
 
@@ -32,15 +33,19 @@ impl Hotkey {
         h.is_usable().then_some(h)
     }
 
-    /// Esclude ciò che toglierebbe un tasto normale, o Ctrl+V e simili, a tutti i programmi.
+    /// Rules out anything that would take an ordinary key, or Ctrl+V and the like, away from every program.
     pub fn is_usable(&self) -> bool {
         let function = self.key.len() > 1 && self.key.starts_with('F');
         let common = self.ctrl && !self.alt && !self.shift && !self.win && ["A", "C", "V", "X", "Z", "S"].contains(&&*self.key);
         !self.key.is_empty() && (function || self.ctrl || self.alt || self.win) && !common
     }
 
-    pub fn label(&self) -> String {
-        self.to_string().replace("Shift", "Maiusc").replace("Space", "Spazio").replace("Insert", "Ins")
+    pub fn label(&self, lang: Lang) -> String {
+        let s = self.to_string();
+        match lang {
+            Lang::En => s,
+            Lang::It => s.replace("Shift", "Maiusc").replace("Space", "Spazio").replace("Insert", "Ins"),
+        }
     }
 }
 

@@ -42,7 +42,7 @@ fn formats() -> &'static Formats {
     })
 }
 
-/// Appunti aperti; si richiudono da soli.
+/// Open clipboard; closes itself.
 struct Open;
 impl Open {
     fn new(owner: HWND) -> io::Result<Open> {
@@ -52,14 +52,14 @@ impl Open {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        Err(io::Error::new(io::ErrorKind::ResourceBusy, "appunti occupati da un altro programma"))
+        Err(io::Error::new(io::ErrorKind::ResourceBusy, "clipboard in use by another program"))
     }
 
     fn has(&self, f: u32) -> bool {
         unsafe { IsClipboardFormatAvailable(f) }.is_ok()
     }
 
-    /// `Err(dimensione)` se supera il massimo.
+    /// `Err(size)` if it exceeds the maximum.
     fn bytes(&self, f: u32, max: usize) -> Result<Option<Vec<u8>>, usize> {
         unsafe {
             let Ok(h) = GetClipboardData(f) else { return Ok(None) };
@@ -87,7 +87,7 @@ impl Open {
             }
             std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
             let _ = GlobalUnlock(mem);
-            // Da qui la memoria appartiene a Windows.
+            // From here on the memory belongs to Windows.
             SetClipboardData(f, Some(HANDLE(mem.0)))?;
         }
         Ok(())
@@ -104,8 +104,8 @@ impl Drop for Open {
 pub fn read(owner: HWND, max_bytes: u64) -> io::Result<Read> {
     let max = max_bytes as usize;
     let f = formats();
-    // Senza aprire: dopo la nostra scrittura l'app di destinazione sta leggendo, e
-    // tenerli aperti farebbe fallire il suo incolla.
+    // Without opening: after our write the target app is reading, and keeping
+    // the clipboard open would make its paste fail.
     if unsafe { IsClipboardFormatAvailable(f.own) }.is_ok() {
         return Ok(Read::Own);
     }
@@ -121,7 +121,7 @@ pub fn read(owner: HWND, max_bytes: u64) -> io::Result<Read> {
         }
     }
     if c.has(CF_UNICODETEXT) {
-        // UTF-16: al massimo il doppio dei byte che salveremo, più il terminatore.
+        // UTF-16: at most twice the bytes we will save, plus the terminator.
         let raw = match c.bytes(CF_UNICODETEXT, max.saturating_mul(2) + 2) {
             Ok(Some(b)) => b,
             Ok(None) => return Ok(Read::Unsupported),
@@ -136,7 +136,7 @@ pub fn read(owner: HWND, max_bytes: u64) -> io::Result<Read> {
         if plain.len() > max {
             return Ok(Read::TooLarge);
         }
-        // Se gli stili non ci stanno si tiene comunque il testo.
+        // If the styles do not fit, the text is kept anyway.
         let mut left = max - plain.len();
         let mut style = |format| {
             let mut b = c.bytes(format, left).ok().flatten()?;
@@ -151,7 +151,7 @@ pub fn read(owner: HWND, max_bytes: u64) -> io::Result<Read> {
     let raw_max = 512 << 20;
     let png = if c.has(f.png) { c.bytes(f.png, raw_max).ok().flatten() } else { None };
     let dib = if png.is_none() && c.has(CF_DIB) { c.bytes(CF_DIB, raw_max) } else { Ok(None) };
-    drop(c); // la conversione può essere lenta: non teniamo bloccati gli appunti
+    drop(c); // the conversion can be slow: do not keep the clipboard locked
     let img = match (&png, dib) {
         (_, Err(_)) => return Ok(Read::TooLarge),
         (Some(b), _) => image::load_from_memory_with_format(b, ImageFormat::Png).ok(),
@@ -191,7 +191,7 @@ fn read_files() -> Vec<PathBuf> {
     }
 }
 
-/// Svuota gli appunti di Windows.
+/// Empties the Windows clipboard.
 pub fn empty(owner: HWND) -> io::Result<()> {
     let _c = Open::new(owner)?;
     unsafe { EmptyClipboard()? };
@@ -200,7 +200,7 @@ pub fn empty(owner: HWND) -> io::Result<()> {
 
 pub fn write(owner: HWND, content: &Content) -> io::Result<()> {
     let f = formats();
-    // Si prepara tutto prima di svuotare: un errore non deve lasciare gli appunti vuoti.
+    // Prepare everything before emptying: an error must not leave the clipboard empty.
     let mut data: Vec<(u32, Vec<u8>)> = vec![(f.own, vec![1])];
     match content {
         Content::Text { plain, html, rtf } => {
@@ -215,14 +215,14 @@ pub fn write(owner: HWND, content: &Content) -> io::Result<()> {
             data.push((f.png, png.clone()));
         }
         Content::Files(paths) => {
-            // DROPFILES: distanza dell'elenco, punto, area, testo UTF-16.
+            // DROPFILES: offset of the list, point, area, UTF-16 text.
             let mut b: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
             for p in paths {
                 b.extend(wide(&p.to_string_lossy()));
             }
             b.extend([0, 0]);
             data.push((CF_HDROP, b));
-            data.push((f.drop_effect, 1u32.to_le_bytes().to_vec())); // copia, mai sposta
+            data.push((f.drop_effect, 1u32.to_le_bytes().to_vec())); // copy, never move
         }
     }
     let c = Open::new(owner)?;
@@ -234,8 +234,8 @@ fn wide(s: &str) -> Vec<u8> {
     s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
 }
 
-/// Bitmap a 24 bit, righe dal basso: la forma che ogni programma sa leggere.
-/// La trasparenza diventa bianca; chi la supporta usa il PNG messo accanto.
+/// 24-bit bitmap, rows from the bottom: the form every program can read.
+/// Transparency becomes white; programs that support it use the PNG placed alongside.
 fn to_dib(img: &DynamicImage) -> Vec<u8> {
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
@@ -260,11 +260,11 @@ fn to_dib(img: &DynamicImage) -> Vec<u8> {
     out
 }
 
-/// Aspetta che chi sorveglia gli appunti (cronologia di Windows, Office, Esplora file)
-/// abbia finito di leggere la nuova scrittura. Restituisce i millisecondi attesi.
+/// Waits until whoever watches the clipboard (Windows history, Office, File Explorer)
+/// has finished reading the new content. Returns the milliseconds waited.
 pub fn wait_settled(content: &Content) -> u128 {
     let start = std::time::Instant::now();
-    // Esplora file aggiorna con ritardo la possibilità di incollare file.
+    // File Explorer is slow to update whether files can be pasted.
     let quiet_needed = if matches!(content, Content::Files(_)) { 10 } else { 2 };
     let mut quiet = 0;
     while quiet < quiet_needed && start.elapsed() < Duration::from_millis(600) {
@@ -297,12 +297,12 @@ mod tests {
     const MAX: u64 = 1 << 20;
     const ME: HWND = HWND(std::ptr::null_mut());
 
-    /// Gli appunti sono uno solo: un test alla volta.
+    /// There is only one clipboard: one test at a time.
     fn lock() -> MutexGuard<'static, ()> {
         static L: Mutex<()> = Mutex::new(());
         L.lock().unwrap_or_else(|e| e.into_inner())
     }
-    /// Come se avesse scritto un altro programma.
+    /// As if another program had written it.
     fn put(items: &[(u32, Vec<u8>)]) {
         let c = Open::new(ME).unwrap();
         unsafe { EmptyClipboard().unwrap() };
@@ -310,7 +310,7 @@ mod tests {
             c.put(*f, b).unwrap();
         }
     }
-    /// Scrive, toglie il nostro segno e rilegge.
+    /// Writes, removes our mark and reads back.
     fn round_trip(c: &Content) -> Read {
         write(ME, c).unwrap();
         assert_eq!(read(ME, MAX).unwrap(), Read::Own);
@@ -348,7 +348,7 @@ mod tests {
         img.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         let c = Content::Image { png, width: 5, height: 3 };
         assert_eq!(round_trip(&c), Read::Content(c));
-        // Solo bitmap, come fa Stamp.
+        // Bitmap only, as the Print Screen key does.
         put(&[(CF_DIB, to_dib(&DynamicImage::ImageRgba8(img.clone())))]);
         let Read::Content(Content::Image { png, width: 5, height: 3 }) = read(ME, MAX).unwrap() else { panic!() };
         assert_eq!(image::load_from_memory(&png).unwrap().to_rgba8(), img);
@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn empty_leaves_nothing() {
         let _l = lock();
-        put(&[(CF_UNICODETEXT, wide("segreto"))]);
+        put(&[(CF_UNICODETEXT, wide("secret"))]);
         empty(ME).unwrap();
         assert_eq!(read(ME, MAX).unwrap(), Read::Unsupported);
     }
@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn sensitive_is_skipped() {
         let _l = lock();
-        let t = (CF_UNICODETEXT, wide("segreto"));
+        let t = (CF_UNICODETEXT, wide("secret"));
         let f = formats();
         for mark in [(f.exclude, vec![1]), (f.ignore, vec![1]), (f.in_history, vec![0; 4])] {
             put(&[t.clone(), mark]);
@@ -384,11 +384,11 @@ mod tests {
         assert_eq!(read(ME, 10).unwrap(), Read::Content(Content::Text { plain: "abc".into(), html: None, rtf: None }));
     }
 
-    /// Tiene occupati gli appunti da un'altra finestra, come un programma che sta incollando.
+    /// Keeps the clipboard busy from another window, like a program that is pasting.
     fn hold(ms: u64) -> std::thread::JoinHandle<()> {
         let (tx, rx) = std::sync::mpsc::channel();
         let t = std::thread::spawn(move || {
-            // Una finestra vera: con proprietario nullo due aperture non sono in conflitto.
+            // A real window: with a null owner two openings do not conflict.
             let w = unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::*;
                 CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, None, None, None, None).unwrap()
@@ -412,8 +412,8 @@ mod tests {
         t.join().unwrap();
     }
 
-    /// Dopo la nostra scrittura l'app di destinazione sta leggendo gli appunti:
-    /// aprirli anche noi farebbe fallire il suo incolla.
+    /// After our write the target app is reading the clipboard:
+    /// opening it ourselves too would make its paste fail.
     #[test]
     fn own_write_is_recognized_without_opening() {
         let _l = lock();

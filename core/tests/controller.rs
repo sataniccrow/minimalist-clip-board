@@ -59,7 +59,7 @@ fn copy(f: &Fake, c: &mut Controller<Fake>, v: Content) -> bool {
     c.on_clipboard_change(1).unwrap()
 }
 fn labels(c: &Controller<Fake>) -> Vec<String> {
-    c.store().list("").unwrap().into_iter().map(|i| i.label).collect()
+    c.store().list("", Lang::En).unwrap().into_iter().map(|i| i.label).collect()
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn choose_writes_then_pastes_and_promotes() {
     let (_d, f, mut c) = new(Settings::default());
     copy(&f, &mut c, rich("A"));
     copy(&f, &mut c, rich("B"));
-    let a = c.store().list("A").unwrap()[0].id;
+    let a = c.store().list("A", Lang::En).unwrap()[0].id;
     f.0.borrow_mut().calls.clear();
     assert_eq!(c.choose(a, false, Some(Target(5)), 2).unwrap(), Outcome::Pasted);
     assert_eq!(f.0.borrow().calls, ["write", "paste 5"]);
@@ -79,7 +79,7 @@ fn choose_writes_then_pastes_and_promotes() {
 fn plain_paste_does_not_touch_the_original() {
     let (_d, f, mut c) = new(Settings::default());
     copy(&f, &mut c, rich("A"));
-    let a = c.store().list("").unwrap()[0].id;
+    let a = c.store().list("", Lang::En).unwrap()[0].id;
     c.choose(a, true, Some(Target(5)), 2).unwrap();
     assert_eq!(f.0.borrow().clip, Some(Content::Text { plain: "A".into(), html: None, rtf: None }));
     assert!(!c.on_clipboard_change(3).unwrap());
@@ -91,7 +91,7 @@ fn plain_paste_does_not_touch_the_original() {
 fn failed_paste_leaves_item_on_clipboard() {
     let (_d, f, mut c) = new(Settings::default());
     copy(&f, &mut c, rich("A"));
-    let a = c.store().list("").unwrap()[0].id;
+    let a = c.store().list("", Lang::En).unwrap()[0].id;
     f.0.borrow_mut().paste = Some(PasteError::Elevated);
     assert_eq!(c.choose(a, false, Some(Target(5)), 2).unwrap(), Outcome::LeftOnClipboard(Some(PasteError::Elevated)));
     assert_eq!(f.0.borrow().clip, Some(rich("A")));
@@ -104,20 +104,20 @@ fn missing_file_changes_nothing() {
     let p = d.path().join("doc.txt");
     std::fs::write(&p, "x").unwrap();
     copy(&f, &mut c, Content::Files(vec![d.path().into(), p.clone()]));
-    let id = c.store().list("").unwrap()[0].id;
+    let id = c.store().list("", Lang::En).unwrap()[0].id;
     std::fs::remove_file(p).unwrap();
-    copy(&f, &mut c, rich("altro"));
+    copy(&f, &mut c, rich("other"));
     f.0.borrow_mut().calls.clear();
     assert_eq!(c.choose(id, false, Some(Target(5)), 2).unwrap(), Outcome::Missing);
     assert!(f.0.borrow().calls.is_empty());
-    assert_eq!(labels(&c)[0], "altro");
+    assert_eq!(labels(&c)[0], "other");
 }
 
 #[test]
 fn excluded_app_is_not_even_read() {
     let (_d, f, mut c) = new(Settings { excluded_apps: vec!["KeePass.exe".into()], ..Default::default() });
     f.0.borrow_mut().source = Some("keepass.EXE".into());
-    assert!(!copy(&f, &mut c, rich("segreto")));
+    assert!(!copy(&f, &mut c, rich("secret")));
     assert!(labels(&c).is_empty() && f.0.borrow().calls.is_empty());
 }
 
@@ -126,7 +126,7 @@ fn sensitive_and_too_large_are_skipped() {
     let (_d, f, mut c) = new(Settings { max_item_mb: 1, ..Default::default() });
     assert!(!copy(&f, &mut c, rich(&"x".repeat(1_100_000))));
     f.0.borrow_mut().sensitive = true;
-    assert!(!copy(&f, &mut c, rich("segreto")));
+    assert!(!copy(&f, &mut c, rich("secret")));
     assert!(labels(&c).is_empty());
 }
 
@@ -143,7 +143,7 @@ fn count_limit_applies_to_each_copy() {
 fn tick_cleans_once_a_day() {
     let day = 86_400_000;
     let (_d, f, mut c) = new(Settings::default());
-    copy(&f, &mut c, rich("vecchio"));
+    copy(&f, &mut c, rich("old"));
     assert!(c.tick(40 * day).unwrap());
     assert!(labels(&c).is_empty());
     assert!(!c.tick(40 * day + 1).unwrap());

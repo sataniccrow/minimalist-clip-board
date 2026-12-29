@@ -1,3 +1,4 @@
+use crate::Lang;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::path::{Path, PathBuf};
 use std::io::Write;
@@ -6,13 +7,14 @@ use std::{fs, io};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub language: Lang,
     pub hotkey: String,
     pub plain_paste_key: String,
     pub max_items: u32,
     pub max_age_days: u32,
     pub max_total_mb: u32,
     pub max_item_mb: u32,
-    /// `None` = pulizia disattivata, scritto come 0 nel file.
+    /// `None` = cleanup off, written as 0 in the file.
     #[serde(serialize_with = "zero_if_off", deserialize_with = "off_if_zero")]
     pub cleanup_every_days: Option<u32>,
     pub excluded_apps: Vec<String>,
@@ -29,6 +31,7 @@ fn off_if_zero<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error>
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            language: Lang::En,
             hotkey: "Shift+Alt+V".into(),
             plain_paste_key: "Shift+Enter".into(),
             max_items: 500,
@@ -43,8 +46,8 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Un file illeggibile non blocca il programma: si usano i valori iniziali,
-    /// l'originale resta come `.bak` e il messaggio va mostrato all'utente.
+    /// An unreadable file does not stop the program: the defaults are used, the original
+    /// is kept as `.bak` and the returned reason must be shown to the user.
     pub fn load(path: &Path) -> (Settings, Option<String>) {
         let problem = match fs::read_to_string(path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return (Settings::default(), None),
@@ -55,15 +58,14 @@ impl Settings {
             },
         };
         let _ = fs::copy(path, with_suffix(path, "bak"));
-        let msg = format!("Impostazioni illeggibili, uso i valori iniziali. L'originale è salvato con estensione .bak ({problem}).");
-        (Settings::default(), Some(msg))
+        (Settings::default(), Some(problem))
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let tmp = with_suffix(path, "tmp");
         let mut f = fs::File::create(&tmp)?;
         f.write_all(toml::to_string_pretty(self).map_err(io::Error::other)?.as_bytes())?;
-        f.sync_all()?; // prima di sostituire l'originale
+        f.sync_all()?; // before replacing the original
         drop(f);
         fs::rename(tmp, path)
     }
